@@ -141,7 +141,7 @@ function fill(){
 }
 function showStatus(s){
  $('sunNow').textContent=s.sunrise?'Today: sunrise '+s.sunrise+', sunset '+s.sunset:'No sunrise or sunset at this location today';
- $('status').textContent=s.time+(s.online?' · '+s.ip:' · offline');
+ $('status').textContent=s.time+(s.online?' · '+s.ip:' · offline')+(s.lastSync?' · internet time synced '+s.lastSync:' · not synced with internet time yet');
  $('noTime').style.display=s.timeSet?'none':'';
  if(s.online){
   const bars=s.rssi>-55?'excellent':s.rssi>-67?'good':s.rssi>-78?'fair':'weak';
@@ -244,6 +244,11 @@ void handleState() {
   }
   long nextMin = (nextAnimAt && timeKnown()) ? max(0L, (long)(nextAnimAt - time(nullptr) + 59) / 60) : -1;
   j += ",\"nextAnimMin\":" + String(nextMin);
+  j += ",\"uptimeMin\":" + String(millis() / 60000);
+  if (lastSyncAt) {
+    struct tm ls; localtime_r(&lastSyncAt, &ls); char b[16]; strftime(b, sizeof b, "%I:%M %p", &ls);
+    j += ",\"lastSync\":" + jsonStr(b[0] == '0' ? b + 1 : b);
+  }
   j += ",\"quietNow\":" + String(jsonBool(getLocalTime(&t, 10) && isQuietHour(t.tm_hour)));
   j += ",\"brightness\":" + String(cfg.brightness);
   j += ",\"colTime\":\"" + hexCol(cfg.colTime) + "\",\"colDate\":\"" + hexCol(cfg.colDate) + "\",\"colGreeting\":\"" + hexCol(cfg.colGreeting) + "\"";
@@ -408,6 +413,7 @@ void webBegin() {
     Serial.println("Time set from the settings page");
     needRedraw = true; server.send(200, "text/plain", "ok");
   });
+  server.on("/api/resync", HTTP_POST, []() { sntp_restart(); server.send(200, "text/plain", "ok"); });   // fetch internet time now
   server.on("/api/scan", HTTP_GET, handleScan);
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.on("/api/forget", HTTP_POST, handleForget);

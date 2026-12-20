@@ -23,6 +23,7 @@
 #include <Preferences.h>
 #include <Adafruit_NeoPixel.h>
 #include <time.h>
+#include <esp_sntp.h>
 
 #define DATA_PIN  3               // GPIO wired to the panel's DIN
 #define HOSTNAME  "wordclock"     // the page is at http://wordclock.local
@@ -97,6 +98,8 @@ const char* lastAnimName = nullptr;   // last automatic animation, shown on the 
 time_t lastAnimAt = 0, nextAnimAt = 0;
 
 bool timeKnown() { return time(nullptr) > 1700000000; }   // false until the internet or a phone has set it
+time_t lastSyncAt = 0;            // last time internet time (NTP) arrived; 0 = not since power-up
+void onTimeSync(struct timeval*) { lastSyncAt = time(nullptr); Serial.println("Internet time synced"); }
 
 const int N = 16;
 Adafruit_NeoPixel strip(N * N, DATA_PIN, NEO_GRB + NEO_KHZ800);
@@ -300,12 +303,14 @@ void setup() {
   if (!wm.autoConnect("WordClock-Setup")) startOfflineMode();
 
   webBegin();
-  configTzTime(cfg.tz, "pool.ntp.org", "time.nist.gov");   // keeps trying in the background
+  configTzTime(cfg.tz, "pool.ntp.org", "time.nist.gov");   // keeps trying in the background, then re-syncs every hour
+  sntp_set_time_sync_notification_cb(onTimeSync);
   if (!offlineAP) {
     Serial.printf("Settings page: http://%s.local  or  http://%s\n", HOSTNAME, WiFi.localIP().toString().c_str());
     uint32_t t0 = millis();                             // give the internet time a moment, but don't wait forever
-    while (!timeKnown() && millis() - t0 < 20000) { webPoll(); delay(50); }
-    if (!timeKnown()) Serial.println("No internet time yet: set it from the settings page");
+    while (!lastSyncAt && millis() - t0 < 20000) { webPoll(); delay(50); }   // a time kept over a restart can be stale
+    if (!lastSyncAt) Serial.println(timeKnown() ? "No internet time yet: using the time kept over the restart"
+                                                : "No internet time yet: set it from the settings page");
   }
 
   if (cfg.demo) playAllAnimations(5000);

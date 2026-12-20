@@ -275,11 +275,11 @@ void showTime(const struct tm& t) {
   light(HOURS[h % 12], cfg.colTime);
   light(rh < 12 ? W_AM : W_PM, cfg.colTime);
 
-  if (cfg.showGreeting) {   // GOOD MORNING from sunrise to noon, GOOD NIGHT from sunset to sunrise
+  if (cfg.showGreeting) {   // GOOD MORNING from midnight to noon, GOOD NIGHT from sunset to midnight
     int now = t.tm_hour * 60 + t.tm_min, rise, set;
-    if (!sunTimes(t, rise, set)) { rise = 5 * 60; set = 21 * 60; }   // no sunrise/sunset (polar day/night)
-    if (now >= rise && now < 12 * 60)  { light(W_GOOD, cfg.colGreeting); light(W_MORNING, cfg.colGreeting); }
-    else if (now >= set || now < rise) { light(W_GOOD, cfg.colGreeting); light(W_NIGHT, cfg.colGreeting); }
+    if (!sunTimes(t, rise, set)) set = 21 * 60;                      // no sunset (polar day/night): 9 pm
+    if (now < 12 * 60)  { light(W_GOOD, cfg.colGreeting); light(W_MORNING, cfg.colGreeting); }
+    else if (now >= set) { light(W_GOOD, cfg.colGreeting); light(W_NIGHT, cfg.colGreeting); }
   }
   if (cfg.showDate) {
     light(WEEKDAYS[t.tm_wday], cfg.colDate);

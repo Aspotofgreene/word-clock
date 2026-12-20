@@ -55,8 +55,8 @@ details summary{cursor:pointer;color:var(--mute);padding:10px 0;border-top:1px s
 <div class="row"><label for="colTime">Time colour</label><input type="color" id="colTime"></div>
 <div class="row"><label for="colDate">Date colour</label><input type="color" id="colDate"></div>
 <div class="row"><label for="colGreeting">Greeting colour</label><input type="color" id="colGreeting"></div>
-<div class="row"><label for="showGreeting">Show “Good morning / Good night”<span class="hint">Good morning from sunrise to noon, Good night from sunset to sunrise</span></label><input type="checkbox" id="showGreeting"></div>
-<div class="row"><span>Your location<span class="hint" id="sunNow"></span><span class="hint">Used for sunrise and sunset. Find yours by searching “latitude longitude” plus your town.</span></span>
+<div class="row"><label for="showGreeting">Show “Good morning / Good night”<span class="hint">Good morning from midnight to noon, Good night from sunset to midnight</span></label><input type="checkbox" id="showGreeting"></div>
+<div class="row"><span>Your location<span class="hint" id="sunNow"></span><span class="hint">Used for the sunset time. Find yours by searching “latitude longitude” plus your town.</span></span>
  <span style="flex:0;display:flex;gap:6px"><input type="text" id="lat" inputmode="decimal" placeholder="Latitude" size="7"><input type="text" id="lon" inputmode="decimal" placeholder="Longitude" size="7"></span></div>
 <div class="row"><label for="minuteDots">Show exact minutes<span class="hint">The words show the 5-minute step; 1 to 4 letters of GOOD light up for each extra minute (8:37 = twenty five to nine + G O)</span></label><input type="checkbox" id="minuteDots"></div>
 <div class="row"><label for="colMinute">Minute letters colour</label><input type="color" id="colMinute"></div>

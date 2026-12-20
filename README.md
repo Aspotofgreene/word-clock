@@ -1,6 +1,6 @@
 # Word Clock (ESP32-C6, 16×16 WS2812B)
 
-A word clock that spells out the time on a 16×16 WS2812B LED panel, driven by an ESP32-C6 SuperMini. It has a settings page served by the clock itself, animations for holidays and birthdays, and good morning / good night greetings that follow sunrise and sunset. It keeps running without internet.
+A word clock that spells out the time on a 16×16 WS2812B LED panel, driven by an ESP32-C6 SuperMini. It has a settings page served by the clock itself, animations for holidays and birthdays, and good morning / good night greetings (good night starts at sunset). It keeps running without internet.
 
 The 3D-printable case files are in [`print/`](print).
 
@@ -31,7 +31,7 @@ The 3D-printable case files are in [`print/`](print).
 ### The clock face
 - Shows the time in words, e.g. "IT IS TWENTY FIVE TO NINE PM", plus the weekday and day of the month.
 - **Exact minutes:** the words round down to the 5-minute step, and 1 to 4 letters of **GOOD** light up green for the extra minutes. For example, 8:37 shows "twenty five to nine" with green **G O**. If this is turned off, the words round to the nearest 5 minutes instead.
-- **Greeting:** GOOD MORNING from sunrise to noon, and GOOD NIGHT from sunset until sunrise. Sunrise and sunset are calculated on the clock from your latitude and longitude.
+- **Greeting:** GOOD MORNING from midnight to noon, and GOOD NIGHT from sunset until midnight. Sunset is calculated on the clock from your latitude and longitude.
 - Time comes from the internet (NTP) with your time zone, including daylight saving.
   - It re-syncs every 15 minutes.
   - If 2 hours pass without a sync, the clock quietly restarts its time service.

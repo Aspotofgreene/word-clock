@@ -50,6 +50,7 @@ struct Config {
   float    lat, lon;                      // location, for sunrise / sunset
   bool     minuteDots;                    // light 1-4 letters of GOOD for the minutes past the 5-minute step
   uint32_t colMinute;
+  bool     syncWarn;                      // light a corner LED when internet time hasn't synced for 12 hours
 };
 Config cfg;
 
@@ -68,6 +69,7 @@ void setDefaults() {
   strcpy(cfg.tz, "EST5EDT,M3.2.0,M11.1.0");    // Toronto
   cfg.lat = 43.65; cfg.lon = -79.38;           // Toronto
   cfg.minuteDots = true; cfg.colMinute = 0x28E650;   // green
+  cfg.syncWarn = true;
 }
 
 const uint32_t CFG_VERSION = 1;
@@ -99,7 +101,15 @@ time_t lastAnimAt = 0, nextAnimAt = 0;
 
 bool timeKnown() { return time(nullptr) > 1700000000; }   // false until the internet or a phone has set it
 time_t lastSyncAt = 0;            // last time internet time (NTP) arrived; 0 = not since power-up
-void onTimeSync(struct timeval*) { lastSyncAt = time(nullptr); Serial.println("Internet time synced"); }
+uint32_t lastGoodMs = 0;          // millis() of the last internet sync or time set from a phone
+bool haveGood = false;
+void markTimeGood() { lastGoodMs = millis(); haveGood = true; }
+uint32_t msSinceGood() { return haveGood ? millis() - lastGoodMs : millis(); }
+const uint32_t SYNC_EVERY_MS = 15UL * 60 * 1000;       // fetch internet time every 15 minutes
+const uint32_t KICK_AFTER_MS = 2UL * 60 * 60 * 1000;   // no good time for 2 hours: restart the time service
+const uint32_t WARN_AFTER_MS = 12UL * 60 * 60 * 1000;  // no good time for 12 hours: warning LED
+const uint8_t  WARN_ROW = 1, WARN_COL = 15;            // spare LED in the top-right corner (no word there)
+void onTimeSync(struct timeval*) { lastSyncAt = time(nullptr); markTimeGood(); Serial.println("Internet time synced"); }
 
 const int N = 16;
 Adafruit_NeoPixel strip(N * N, DATA_PIN, NEO_GRB + NEO_KHZ800);
@@ -277,6 +287,7 @@ void showTime(const struct tm& t) {
     light(DAY_UNITS[t.tm_mday % 10], cfg.colDate);
   }
   for (int i = 0; i < extra; i++) strip.setPixelColor(XY(W_GOOD.row, W_GOOD.col + i), cfg.colMinute);   // over the greeting
+  if (cfg.syncWarn && msSinceGood() > WARN_AFTER_MS) strip.setPixelColor(XY(WARN_ROW, WARN_COL), 0x500000);   // dim red: time may be off
   strip.show();
 }
 
@@ -305,6 +316,8 @@ void setup() {
   webBegin();
   configTzTime(cfg.tz, "pool.ntp.org", "time.nist.gov");   // keeps trying in the background, then re-syncs every hour
   sntp_set_time_sync_notification_cb(onTimeSync);
+  sntp_set_sync_interval(SYNC_EVERY_MS);
+  sntp_restart();                                      // apply the 15-minute interval
   if (!offlineAP) {
     Serial.printf("Settings page: http://%s.local  or  http://%s\n", HOSTNAME, WiFi.localIP().toString().c_str());
     uint32_t t0 = millis();                             // give the internet time a moment, but don't wait forever
@@ -324,6 +337,15 @@ void startOfflineMode() {
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP("WordClock-Setup");
   Serial.println("No Wi-Fi: join \"WordClock-Setup\" and open http://192.168.4.1 to set the time");
+}
+
+// Quietly restart the time service if internet time hasn't arrived for 2 hours (at most once every 2 hours).
+void syncCheck() {
+  static uint32_t lastKick = 0;
+  if (WiFi.status() != WL_CONNECTED || msSinceGood() < KICK_AFTER_MS || millis() - lastKick < KICK_AFTER_MS) return;
+  lastKick = millis();
+  Serial.println("No internet time for 2 hours: restarting the time service");
+  sntp_restart();
 }
 
 void offlinePoll() {
@@ -358,6 +380,7 @@ void loop() {
   struct tm t;
   webPoll();
   offlinePoll();
+  syncCheck();
   if (handleSerialCommands()) lastMin = -1;         // redraw the face after a test animation
   if (pendingAnim != -1) {                            // the web page asked for something
     int a = pendingAnim; pendingAnim = -1; animAbort = false;

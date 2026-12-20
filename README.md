@@ -33,6 +33,9 @@ The 3D-printable case files are in [`print/`](print).
 - **Exact minutes:** the words round down to the 5-minute step, and 1 to 4 letters of **GOOD** light up green for the extra minutes. For example, 8:37 shows "twenty five to nine" with green **G O**. If this is turned off, the words round to the nearest 5 minutes instead.
 - **Greeting:** GOOD MORNING from sunrise to noon, and GOOD NIGHT from sunset until sunrise. Sunrise and sunset are calculated on the clock from your latitude and longitude.
 - Time comes from the internet (NTP) with your time zone, including daylight saving.
+  - It re-syncs every 15 minutes.
+  - If 2 hours pass without a sync, the clock quietly restarts its time service.
+  - If 12 hours pass, **one dim red LED** lights up in the top-right corner as a sign the time may be off. Setting the time from your phone clears it, and you can turn the warning off on the settings page.
 
 ### Animations
 - **Holidays** play all day whenever an animation is due:
@@ -104,6 +107,7 @@ Open it from any device on the same Wi-Fi. If `wordclock.local` doesn't resolve,
 - **Time**
   - Time zone presets, or type your own POSIX time zone.
   - Set the time from your phone.
+  - Turn the "time may be off" warning on or off.
 - **Wi-Fi**
   - Current network and signal strength.
   - Scan for networks and switch to another.
@@ -129,6 +133,7 @@ After flashing, the test pattern should run **red along the top, left to right, 
 | GET | `/api/state` | Settings plus time, Wi-Fi, sunrise/sunset and animation status (JSON) |
 | POST | `/api/settings` | Change settings, e.g. `brightness=60` |
 | POST | `/api/settime` | `epoch=<Unix seconds>` sets the clock |
+| POST | `/api/resync` | Fetch internet time now |
 | POST | `/api/play?i=N` | Play animation N (0–12) |
 | POST | `/api/demo`, `/api/test`, `/api/stop` | Play all / test pattern / stop |
 | GET | `/api/scan` | Nearby Wi-Fi networks |

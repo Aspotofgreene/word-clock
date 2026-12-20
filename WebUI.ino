@@ -95,6 +95,7 @@ details summary{cursor:pointer;color:var(--mute);padding:10px 0;border-top:1px s
 <div class="stack"><select id="tzSel" onchange="tzChanged()"></select>
 <input type="text" id="tzCustom" placeholder="POSIX time zone, e.g. EST5EDT,M3.2.0,M11.1.0" style="display:none" onchange="save(['tz'])"></div>
 <div class="row"><span>Set the time from this device<span class="hint">Only needed when the clock has no internet. It corrects itself once it's back online.</span></span><button onclick="setTime()">Set time</button></div>
+<div class="row"><label for="syncWarn">Warn when the time may be off<span class="hint">One dim red LED lights in the top-right corner if the clock hasn't had internet time (or a time set from a phone) for 12 hours.</span></label><input type="checkbox" id="syncWarn"></div>
 </section>
 
 <section><h2>Wi-Fi</h2>
@@ -115,7 +116,7 @@ details summary{cursor:pointer;color:var(--mute);padding:10px 0;border-top:1px s
 </main><div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
-const FIELDS=['lat','lon','brightness','colTime','colDate','colGreeting','showGreeting','minuteDots','colMinute','showDate','rotate','serpentine','startRight','startBottom','columnMajor','everyMin','animSecs','quietFrom','quietTo','demo'];
+const FIELDS=['lat','lon','brightness','colTime','colDate','colGreeting','showGreeting','minuteDots','colMinute','showDate','rotate','serpentine','startRight','startBottom','columnMajor','everyMin','animSecs','quietFrom','quietTo','demo','syncWarn'];
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const TZS=[['Eastern (Toronto, Montreal, New York)','EST5EDT,M3.2.0,M11.1.0'],['Atlantic (Halifax)','AST4ADT,M3.2.0,M11.1.0'],
  ['Newfoundland (St. John\'s)','NST3:30NDT,M3.2.0,M11.1.0'],['Central (Winnipeg, Chicago)','CST6CDT,M3.2.0,M11.1.0'],
@@ -244,7 +245,8 @@ void handleState() {
   }
   long nextMin = (nextAnimAt && timeKnown()) ? max(0L, (long)(nextAnimAt - time(nullptr) + 59) / 60) : -1;
   j += ",\"nextAnimMin\":" + String(nextMin);
-  j += ",\"uptimeMin\":" + String(millis() / 60000);
+  j += ",\"uptimeMin\":" + String(millis() / 60000) + ",\"syncAgeMin\":" + String(msSinceGood() / 60000);
+  j += ",\"syncWarn\":" + String(jsonBool(cfg.syncWarn)) + ",\"warnOn\":" + jsonBool(cfg.syncWarn && msSinceGood() > WARN_AFTER_MS);
   if (lastSyncAt) {
     struct tm ls; localtime_r(&lastSyncAt, &ls); char b[16]; strftime(b, sizeof b, "%I:%M %p", &ls);
     j += ",\"lastSync\":" + jsonStr(b[0] == '0' ? b + 1 : b);
@@ -304,6 +306,7 @@ void handleSettings() {
   if (server.hasArg("quietFrom"))   cfg.quietFrom = constrain(server.arg("quietFrom").toInt(), 0, 23);
   if (server.hasArg("quietTo"))     cfg.quietTo = constrain(server.arg("quietTo").toInt(), 0, 23);
   if (server.hasArg("demo"))        cfg.demo = argBool("demo");
+  if (server.hasArg("syncWarn"))    cfg.syncWarn = argBool("syncWarn");
   if (server.hasArg("bdays")) {     // "4-28,1-14"
     String s = server.arg("bdays") + ",";
     cfg.nBdays = 0;
@@ -411,6 +414,7 @@ void webBegin() {
     if (e < 1700000000LL) { server.send(400, "text/plain", "Bad time"); return; }
     struct timeval tv = { (time_t)e, 0 }; settimeofday(&tv, nullptr);
     Serial.println("Time set from the settings page");
+    markTimeGood();                                 // counts as a good time: clears the warning LED
     needRedraw = true; server.send(200, "text/plain", "ok");
   });
   server.on("/api/resync", HTTP_POST, []() { sntp_restart(); server.send(200, "text/plain", "ok"); });   // fetch internet time now

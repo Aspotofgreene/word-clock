@@ -5,7 +5,8 @@
     Oct 31 jack-o'-lantern - Dec 1..25 Christmas tree with snow (every other one, mixed with the random ones)
     Birthdays (set on the web page): cake with candles and confetti
   Any other day, one of these at random:
-    bouncing balls, plasma, matrix rain, twinkling stars, fire, game of life, ripples
+    bouncing balls, plasma, matrix rain, twinkling stars, fire, game of life, ripples,
+    aquarium, lava lamp, warp stars
 
   Test from the Arduino Serial Monitor (115200 baud): type a number and press Enter
   to play that animation, or "d" to play them all. Type "?" for the list.
@@ -361,6 +362,107 @@ void animRipple(uint32_t ms) {              // raindrops on a pond: several brig
   }
 }
 
+const char* const FISH[3] = { "t.BBB.", "ttBBeB", "t.BBB." };   // faces right; mirrored to swim left
+
+void animAquarium(uint32_t ms) {            // fish, swaying seaweed and bubbles
+  animBegin(ms);
+  const int F = 3, B = 6;
+  const int WEED_COL[4] = { 1, 5, 10, 14 }, WEED_H[4] = { 6, 4, 5, 7 };
+  float x[F], v[F], ph[F]; uint16_t h[F];
+  for (int i = 0; i < F; i++) {
+    v[i] = frand(0.09, 0.2) * (random(2) ? 1 : -1);
+    x[i] = frand(0, 10); ph[i] = frand(0, 6.28); h[i] = random(65536);
+  }
+  float bx[B], by[B], bv[B];
+  for (int i = 0; i < B; i++) { bx[i] = random(N); by[i] = frand(0, 30); bv[i] = frand(0.08, 0.18); }
+  while (animRunning()) {
+    float t = animT();
+    for (int r = 0; r < N; r++) for (int c = 0; c < N; c++) {   // water: lighter at the top, with drifting light
+      int k = 75 - r * 3 + (int)(18 * sinf(c * 0.6f + r * 0.4f - t * 0.9f));
+      fbSet(r, c, r == 15 ? rgb(150, 100, 35) : rgb(0, k / 3, k));
+    }
+    for (int w = 0; w < 4; w++) for (int i = 0; i < WEED_H[w]; i++) {   // the tips sway more than the roots
+      int sway = (int)roundf(sinf(t * 1.6f + w * 2 - i * 0.5f) * i * 0.25f);
+      fbSet(14 - i, WEED_COL[w] + sway, rgb(0, 100 + i * 18, 20));
+    }
+    for (int i = 0; i < B; i++) {
+      by[i] -= bv[i];
+      if (by[i] < 0) { by[i] = frand(14, 24); bx[i] = random(N); }
+      if (by[i] < 14.5f) fbSet((int)by[i], (int)roundf(bx[i] + 0.7f * sinf(t * 3 + i)), rgb(130, 190, 220));
+    }
+    for (int i = 0; i < F; i++) {
+      x[i] += v[i];
+      if (x[i] < -7 || x[i] > 17) {          // off the edge: a new fish swims in from a random side
+        bool right = random(2);
+        x[i] = right ? -6 : 16; v[i] = frand(0.09, 0.2) * (right ? 1 : -1); h[i] = random(65536);
+      }
+      int top = 1 + i * 4 + (int)roundf(0.9f * sinf(t * 1.3f + ph[i])), left = (int)roundf(x[i]);
+      bool flap = sinf(t * 9 + ph[i]) > 0;   // tail opens and closes
+      for (int r = 0; r < 3; r++) for (int c = 0; c < 6; c++) {
+        char p = FISH[r][v[i] > 0 ? c : 5 - c];
+        if (p == '.' || (p == 't' && r != 1 && !flap)) continue;
+        fbSet(top + r, left + c, p == 'e' ? rgb(255, 255, 255) : hue(p == 't' ? h[i] + 6000 : h[i]));
+      }
+    }
+    fbShow(35);
+  }
+}
+
+void animLava(uint32_t ms) {                // lava lamp: soft blobs rise, sink, join and split
+  animBegin(ms);
+  const int B = 5;
+  float ax[B], ay[B], sx[B], sy[B], rad[B];
+  for (int i = 0; i < B; i++) {
+    ax[i] = frand(0, 6.28); ay[i] = i * 1.257f + frand(-0.3, 0.3);
+    sx[i] = frand(0.25, 0.5); sy[i] = frand(0.35, 0.7); rad[i] = frand(1.4, 2.1);
+  }
+  while (animRunning()) {
+    float t = animT();
+    uint16_t base = (uint16_t)(t * 700);     // starts red, slowly drifts through the colours
+    uint32_t bg = dim(hue(base + 48000), 45);
+    for (int r = 0; r < N; r++) for (int c = 0; c < N; c++) {
+      float f = 0;
+      for (int i = 0; i < B; i++) {
+        float dx = c - (7.5f + 4.5f * sinf(ax[i] + t * sx[i])), dy = r - (7.5f + 7.5f * sinf(ay[i] + t * sy[i]));
+        f += rad[i] * rad[i] / (dx * dx + dy * dy + 0.5f);
+      }
+      if (f < 0.75f) { fbSet(r, c, bg); continue; }
+      int edge = min(255, (int)((f - 0.75f) * 700));                    // soft outline
+      fbSet(r, c, dim(hue(base + (uint16_t)(min(f - 0.75f, 2.5f) * 3400)), max(45, edge)));   // hotter in the middle
+    }
+    fbShow(30);
+  }
+}
+
+void animWarp(uint32_t ms) {                // flying through space: stars streak out from the centre
+  animBegin(ms);
+  const int S = 34;
+  float x[S], y[S], z[S]; uint32_t col[S];
+  auto spawn = [&](int i, float depth) {
+    float a = frand(0, 6.283), d = frand(2.5, 9.0);
+    x[i] = cosf(a) * d; y[i] = sinf(a) * d; z[i] = depth;
+    int k = random(4);
+    col[i] = k == 0 ? rgb(90, 150, 255) : k == 1 ? rgb(255, 170, 80) : k == 2 ? rgb(200, 110, 255) : rgb(255, 255, 255);
+  };
+  for (int i = 0; i < S; i++) spawn(i, frand(0.5, 4));
+  while (animRunning()) {
+    float speed = 0.045f + 0.03f * sinf(animT() * 0.8f);   // surges and eases off
+    fbFade(170);
+    for (int i = 0; i < S; i++) {
+      float r0 = 7.5f + y[i] / z[i], c0 = 7.5f + x[i] / z[i];
+      z[i] -= speed;
+      if (z[i] < 0.12f) { spawn(i, 4); continue; }
+      float r1 = 7.5f + y[i] / z[i], c1 = 7.5f + x[i] / z[i];
+      if (r1 < -1 || r1 > 16 || c1 < -1 || c1 > 16) { spawn(i, frand(3, 4)); continue; }
+      int k = constrain((int)(290 - z[i] * 75), 15, 255);  // brighter as it gets closer
+      int steps = 1 + (int)max(fabsf(r1 - r0), fabsf(c1 - c0));
+      for (int s = 1; s <= steps; s++)                     // fill the gap so fast stars leave a line
+        fbSet((int)roundf(r0 + (r1 - r0) * s / steps), (int)roundf(c0 + (c1 - c0) * s / steps), dim(col[i], k));
+    }
+    fbShow(25);
+  }
+}
+
 // =========================== birthday ===========================
 
 const char* const CAKE[16] = {
@@ -415,12 +517,14 @@ void animBirthday(uint32_t ms) {            // cake, flickering candles, confett
 // =========================== scheduling ===========================
 
 typedef void (*AnimFn)(uint32_t);
-const AnimFn EVERYDAY[] = { animBalls, animPlasma, animMatrix, animTwinkle, animFire, animLife, animRipple };
 const AnimFn ALL_ANIMS[] = { animHeart, animFireworks, animChristmas, animHalloween, animCanada,
-                             animBalls, animPlasma, animMatrix, animTwinkle, animFire, animLife, animRipple, animBirthday };
+                             animBalls, animPlasma, animMatrix, animTwinkle, animFire, animLife, animRipple, animBirthday,
+                             animAquarium, animLava, animWarp };
 const char* const ALL_NAMES[] = { "heart (Feb 14)", "fireworks (Jan 1)", "christmas (Dec 1-25)", "halloween (Oct 31)",
                                   "canada (Jul 1)", "bouncing balls", "plasma", "matrix rain", "twinkle",
-                                  "fire", "game of life", "ripples", "birthday cake" };
+                                  "fire", "game of life", "ripples", "birthday cake",
+                                  "aquarium", "lava lamp", "warp stars" };
+const uint8_t EVERYDAY[] = { 5, 6, 7, 8, 9, 10, 11, 13, 14, 15 };   // the random ones, as positions in ALL_ANIMS
 const int NUM_EVERYDAY = sizeof(EVERYDAY) / sizeof(EVERYDAY[0]);
 const int NUM_ANIMS = sizeof(ALL_ANIMS) / sizeof(ALL_ANIMS[0]);
 
@@ -474,7 +578,7 @@ bool playScheduledAnimation(const struct tm& t) {
     int i;
     do { i = random(NUM_EVERYDAY); } while (i == last && NUM_EVERYDAY > 1);
     last = i;
-    runScheduled(5 + i, ms);                 // the everyday ones start at 5 in ALL_ANIMS
+    runScheduled(EVERYDAY[i], ms);
   }
   return true;
 }

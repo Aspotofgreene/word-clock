@@ -10,6 +10,7 @@ The 3D-printable case files are in [`print/`](print).
 |---|---|
 | ESP32-C6 SuperMini | Any ESP32-C6 board should work; others may need the build settings changed |
 | 16×16 WS2812B panel | 256 LEDs, zig-zag rows (most panels). The settings page can adapt to other wiring |
+| DS3231 module (optional) | Battery-backed clock, so the time survives power cuts without internet |
 | USB-C cable **that carries data** | Charge-only cables won't let you flash the board |
 
 ### Wiring
@@ -26,16 +27,30 @@ The 3D-printable case files are in [`print/`](print).
 - At the default brightness (40 of 255), the panel can run from the board's 5V pin on USB. For much higher brightness, give the panel its own 5V supply and connect the grounds.
 - If the panel flickers, a 330 Ω resistor in the data wire helps.
 
+### Optional DS3231 module
+
+| DS3231 pin | ESP32-C6 pin |
+|---|---|
+| VCC | **3V3** (not 5V) |
+| GND | GND |
+| SDA | GPIO 6 |
+| SCL | GPIO 7 |
+
+- Use 3V3: most modules pull SDA and SCL up to VCC, and 5V there can damage the ESP32.
+- Connect it with the power off. The clock looks for it at power-up.
+- It needs the correct time once, from the internet or your phone. After that it's kept up to date automatically.
+- The pins are set by `RTC_SDA` and `RTC_SCL` near the top of `WordClock.ino`.
+
 ## Features
 
 ### The clock face
 - Shows the time in words, e.g. "IT IS TWENTY FIVE TO NINE PM", plus the weekday and day of the month.
 - **Exact minutes:** the words round down to the 5-minute step, and 1 to 4 letters of **GOOD** light up green for the extra minutes. For example, 8:37 shows "twenty five to nine" with green **G O**. If this is turned off, the words round to the nearest 5 minutes instead.
-- **Greeting:** GOOD MORNING from midnight to noon, and GOOD NIGHT from sunset until midnight. Sunset is calculated on the clock from your latitude and longitude.
+- **Greeting:** GOOD MORNING from midnight to noon, GOOD on its own from noon to sunset, and GOOD NIGHT from sunset until midnight. Sunset is calculated on the clock from your latitude and longitude.
 - Time comes from the internet (NTP) with your time zone, including daylight saving.
   - It re-syncs every 15 minutes.
   - If 2 hours pass without a sync, the clock quietly restarts its time service.
-  - If 12 hours pass, **one dim red LED** lights up in the top-right corner as a sign the time may be off. Setting the time from your phone clears it, and you can turn the warning off on the settings page.
+  - If 12 hours pass, **one dim red LED** lights up in the top-right corner as a sign the time may be off. Setting the time from your phone clears it, a working DS3231 module prevents it, and you can turn the warning off on the settings page.
 
 ### Animations
 - **Holidays** play all day whenever an animation is due:
@@ -45,13 +60,14 @@ The 3D-printable case files are in [`print/`](print).
   - Oct 31: jack-o'-lantern.
   - Dec 1–25: Christmas tree, alternating with the random animations.
 - **Birthdays:** a cake with candles that blow out. Add the dates on the settings page.
-- **Random everyday animations:** bouncing balls, plasma, matrix rain, twinkle, fire, game of life and ripples.
+- **Random everyday animations:** bouncing balls, plasma, matrix rain, twinkle, fire, game of life, ripples, aquarium, lava lamp and warp stars.
 - **Timing:** by default an animation plays every 5 to 15 minutes, at random. You can also choose a fixed interval (15, 30, 60 or 120 minutes) or never.
 - **Quiet hours:** no animations from 11 pm to 7 am by default.
 
 ### Without internet
+- **With a DS3231 module:** the clock has the right time at power-up, even with no Wi-Fi, and re-reads the module every hour while there's no internet time.
 - **If Wi-Fi drops while the clock is running:** the clock keeps time and reconnects by itself.
-- **If it starts up with no Wi-Fi or internet:** it shows a blue **IT IS** and opens its own hotspot, **WordClock-Setup**. Join it, open **http://192.168.4.1** and press **"Set it to this phone's time"**.
+- **If it starts up with no Wi-Fi or internet, and no DS3231:** it shows a blue **IT IS** and opens its own hotspot, **WordClock-Setup**. Join it, open **http://192.168.4.1** and press **"Set it to this phone's time"**.
 - Home Wi-Fi is retried every 3 minutes. Once the clock is back online it switches to internet time.
 
 ## Flashing
@@ -64,7 +80,7 @@ The 3D-printable case files are in [`print/`](print).
   - **WiFiManager** by tzapu. Tested with 2.0.17.
 
 ### 2. Open and upload
-1. Download or clone this repo. Keep the folder named `WordClock`, and keep the three `.ino` files together; they're tabs of one sketch.
+1. Download or clone this repo. Keep the folder named `WordClock`, and keep the four `.ino` files together; they're tabs of one sketch.
 2. Open `WordClock.ino`.
 3. Choose **Tools → Board → esp32 → ESP32C6 Dev Module**.
 4. Set **USB CDC On Boot: Enabled** and **Flash Size: 4MB**.
@@ -108,6 +124,7 @@ Open it from any device on the same Wi-Fi. If `wordclock.local` doesn't resolve,
   - Time zone presets, or type your own POSIX time zone.
   - Set the time from your phone.
   - Turn the "time may be off" warning on or off.
+  - Whether a DS3231 module is fitted and keeping time.
 - **Wi-Fi**
   - Current network and signal strength.
   - Scan for networks and switch to another.
@@ -134,13 +151,13 @@ After flashing, the test pattern should run **red along the top, left to right, 
 | POST | `/api/settings` | Change settings, e.g. `brightness=60` |
 | POST | `/api/settime` | `epoch=<Unix seconds>` sets the clock |
 | POST | `/api/resync` | Fetch internet time now |
-| POST | `/api/play?i=N` | Play animation N (0–12) |
+| POST | `/api/play?i=N` | Play animation N (0–15) |
 | POST | `/api/demo`, `/api/test`, `/api/stop` | Play all / test pattern / stop |
 | GET | `/api/scan` | Nearby Wi-Fi networks |
 | POST | `/api/wifi`, `/api/forget` | Join another network / forget Wi-Fi |
 
 ### Serial Monitor (115200 baud)
-- Type `0`–`12` to play an animation.
+- Type `0`–`15` to play an animation.
 - Type `d` to play them all.
 - Type `?` to list them.
 
@@ -150,6 +167,7 @@ After flashing, the test pattern should run **red along the top, left to right, 
 |---|---|
 | `WordClock.ino` | Settings, panel mapping, clock face, sunrise/sunset, Wi-Fi and offline mode, `setup()` / `loop()` |
 | `Animations.ino` | All animations and when they play |
+| `Rtc.ino` | The optional DS3231 module |
 | `WebUI.ino` | The settings page and its API |
 
 ## 3D print files (`print/`)
@@ -161,9 +179,6 @@ After flashing, the test pattern should run **red along the top, left to right, 
 | `wordclock_stand_leg.stl` | Stand leg |
 | `wordclock_esp32_cover.stl` | Cover for the ESP32 board |
 | `wordclock_pod_test.stl` | Test print of the pod |
-
-## Roadmap
-- Support for a DS3231 battery-backed clock module, so the clock keeps time through power cuts without internet.
 
 ## Licence
 MIT. See [LICENSE](LICENSE).

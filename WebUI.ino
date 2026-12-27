@@ -55,7 +55,7 @@ details summary{cursor:pointer;color:var(--mute);padding:10px 0;border-top:1px s
 <div class="row"><label for="colTime">Time colour</label><input type="color" id="colTime"></div>
 <div class="row"><label for="colDate">Date colour</label><input type="color" id="colDate"></div>
 <div class="row"><label for="colGreeting">Greeting colour</label><input type="color" id="colGreeting"></div>
-<div class="row"><label for="showGreeting">Show “Good morning / Good night”<span class="hint">Good morning from midnight to noon, Good night from sunset to midnight</span></label><input type="checkbox" id="showGreeting"></div>
+<div class="row"><label for="showGreeting">Show “Good morning / Good night”<span class="hint">Good morning from midnight to noon, Good from noon to sunset, Good night from sunset to midnight</span></label><input type="checkbox" id="showGreeting"></div>
 <div class="row"><span>Your location<span class="hint" id="sunNow"></span><span class="hint">Used for the sunset time. Find yours by searching “latitude longitude” plus your town.</span></span>
  <span style="flex:0;display:flex;gap:6px"><input type="text" id="lat" inputmode="decimal" placeholder="Latitude" size="7"><input type="text" id="lon" inputmode="decimal" placeholder="Longitude" size="7"></span></div>
 <div class="row"><label for="minuteDots">Show exact minutes<span class="hint">The words show the 5-minute step; 1 to 4 letters of GOOD light up for each extra minute (8:37 = twenty five to nine + G O)</span></label><input type="checkbox" id="minuteDots"></div>
@@ -95,7 +95,8 @@ details summary{cursor:pointer;color:var(--mute);padding:10px 0;border-top:1px s
 <div class="stack"><select id="tzSel" onchange="tzChanged()"></select>
 <input type="text" id="tzCustom" placeholder="POSIX time zone, e.g. EST5EDT,M3.2.0,M11.1.0" style="display:none" onchange="save(['tz'])"></div>
 <div class="row"><span>Set the time from this device<span class="hint">Only needed when the clock has no internet. It corrects itself once it's back online.</span></span><button onclick="setTime()">Set time</button></div>
-<div class="row"><label for="syncWarn">Warn when the time may be off<span class="hint">One dim red LED lights in the top-right corner if the clock hasn't had internet time (or a time set from a phone) for 12 hours.</span></label><input type="checkbox" id="syncWarn"></div>
+<div class="row"><label for="syncWarn">Warn when the time may be off<span class="hint">One dim red LED lights in the top-right corner if the clock hasn't had internet time (or a time from a phone or a DS3231 module) for 12 hours.</span></label><input type="checkbox" id="syncWarn"></div>
+<div class="hint" id="rtcNow" style="padding:6px 0"></div>
 </section>
 
 <section><h2>Wi-Fi</h2>
@@ -143,6 +144,7 @@ function fill(){
 function showStatus(s){
  $('sunNow').textContent=s.sunrise?'Today: sunrise '+s.sunrise+', sunset '+s.sunset:'No sunrise or sunset at this location today';
  $('status').textContent=s.time+(s.online?' · '+s.ip:' · offline')+(s.lastSync?' · internet time synced '+s.lastSync:' · not synced with internet time yet');
+ $('rtcNow').textContent='Battery clock module (DS3231): '+({ok:'fitted, keeping time',unset:'fitted, waiting for its first time',none:'not fitted (optional)'}[s.rtc]||'unknown');
  $('noTime').style.display=s.timeSet?'none':'';
  if(s.online){
   const bars=s.rssi>-55?'excellent':s.rssi>-67?'good':s.rssi>-78?'fair':'weak';
@@ -247,6 +249,7 @@ void handleState() {
   j += ",\"nextAnimMin\":" + String(nextMin);
   j += ",\"uptimeMin\":" + String(millis() / 60000) + ",\"syncAgeMin\":" + String(msSinceGood() / 60000);
   j += ",\"syncWarn\":" + String(jsonBool(cfg.syncWarn)) + ",\"warnOn\":" + jsonBool(cfg.syncWarn && msSinceGood() > WARN_AFTER_MS);
+  j += ",\"rtc\":" + jsonStr(!rtcFound ? "none" : rtcTimeOk ? "ok" : "unset");
   if (lastSyncAt) {
     struct tm ls; localtime_r(&lastSyncAt, &ls); char b[16]; strftime(b, sizeof b, "%I:%M %p", &ls);
     j += ",\"lastSync\":" + jsonStr(b[0] == '0' ? b + 1 : b);
@@ -415,6 +418,7 @@ void webBegin() {
     struct timeval tv = { (time_t)e, 0 }; settimeofday(&tv, nullptr);
     Serial.println("Time set from the settings page");
     markTimeGood();                                 // counts as a good time: clears the warning LED
+    rtcSavePending = true;
     needRedraw = true; server.send(200, "text/plain", "ok");
   });
   server.on("/api/resync", HTTP_POST, []() { sntp_restart(); server.send(200, "text/plain", "ok"); });   // fetch internet time now

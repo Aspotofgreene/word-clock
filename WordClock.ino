@@ -13,7 +13,9 @@
   (blue "IT IS"), join "WordClock-Setup", open http://192.168.4.1 and press
   "Set it to this phone's time". It goes back to internet time when Wi-Fi returns.
 
-  Tabs: WordClock (this one) - Animations - WebUI (the settings page)
+  With a DS3231 module fitted (optional), it knows the time at power-up without any of that.
+
+  Tabs: WordClock (this one) - Animations - Rtc (DS3231) - WebUI (the settings page)
   Libraries (already installed): Adafruit NeoPixel, WiFiManager (tzapu)
 */
 #include <WiFi.h>
@@ -24,8 +26,11 @@
 #include <Adafruit_NeoPixel.h>
 #include <time.h>
 #include <esp_sntp.h>
+#include <Wire.h>
 
 #define DATA_PIN  3               // GPIO wired to the panel's DIN
+#define RTC_SDA   6               // optional DS3231 module: SDA and SCL
+#define RTC_SCL   7
 #define HOSTNAME  "wordclock"     // the page is at http://wordclock.local
 
 struct Word { uint8_t row, col, len; };   // a word on the face (defined early for Arduino's auto-prototypes)
@@ -50,7 +55,7 @@ struct Config {
   float    lat, lon;                      // location, for sunrise / sunset
   bool     minuteDots;                    // light 1-4 letters of GOOD for the minutes past the 5-minute step
   uint32_t colMinute;
-  bool     syncWarn;                      // light a corner LED when internet time hasn't synced for 12 hours
+  bool     syncWarn;                      // light a corner LED when the clock has had no reliable time for 12 hours
 };
 Config cfg;
 
@@ -99,17 +104,21 @@ bool haveSavedWifi = false;
 const char* lastAnimName = nullptr;   // last automatic animation, shown on the settings page
 time_t lastAnimAt = 0, nextAnimAt = 0;
 
-bool timeKnown() { return time(nullptr) > 1700000000; }   // false until the internet or a phone has set it
+bool timeKnown() { return time(nullptr) > 1700000000; }   // false until the internet, a phone or the DS3231 has set it
 time_t lastSyncAt = 0;            // last time internet time (NTP) arrived; 0 = not since power-up
-uint32_t lastGoodMs = 0;          // millis() of the last internet sync or time set from a phone
+uint32_t lastGoodMs = 0;          // millis() of the last internet sync, or time set from a phone or the DS3231
 bool haveGood = false;
+volatile uint32_t lastSyncMs = 0; // millis() of the last internet sync
+bool rtcFound = false;            // a DS3231 module answered at power-up
+bool rtcTimeOk = false;           // ...and its time can be trusted
+volatile bool rtcSavePending = false;   // new time to write to the module (done in loop, not in the network callback)
 void markTimeGood() { lastGoodMs = millis(); haveGood = true; }
 uint32_t msSinceGood() { return haveGood ? millis() - lastGoodMs : millis(); }
 const uint32_t SYNC_EVERY_MS = 15UL * 60 * 1000;       // fetch internet time every 15 minutes
-const uint32_t KICK_AFTER_MS = 2UL * 60 * 60 * 1000;   // no good time for 2 hours: restart the time service
+const uint32_t KICK_AFTER_MS = 2UL * 60 * 60 * 1000;   // no internet time for 2 hours: restart the time service
 const uint32_t WARN_AFTER_MS = 12UL * 60 * 60 * 1000;  // no good time for 12 hours: warning LED
 const uint8_t  WARN_ROW = 1, WARN_COL = 15;            // spare LED in the top-right corner (no word there)
-void onTimeSync(struct timeval*) { lastSyncAt = time(nullptr); markTimeGood(); Serial.println("Internet time synced"); }
+void onTimeSync(struct timeval*) { lastSyncAt = time(nullptr); lastSyncMs = millis(); markTimeGood(); rtcSavePending = true; Serial.println("Internet time synced"); }
 
 const int N = 16;
 Adafruit_NeoPixel strip(N * N, DATA_PIN, NEO_GRB + NEO_KHZ800);
@@ -275,11 +284,12 @@ void showTime(const struct tm& t) {
   light(HOURS[h % 12], cfg.colTime);
   light(rh < 12 ? W_AM : W_PM, cfg.colTime);
 
-  if (cfg.showGreeting) {   // GOOD MORNING from midnight to noon, GOOD NIGHT from sunset to midnight
+  if (cfg.showGreeting) {   // GOOD MORNING midnight to noon, GOOD alone noon to sunset, GOOD NIGHT sunset to midnight
     int now = t.tm_hour * 60 + t.tm_min, rise, set;
     if (!sunTimes(t, rise, set)) set = 21 * 60;                      // no sunset (polar day/night): 9 pm
-    if (now < 12 * 60)  { light(W_GOOD, cfg.colGreeting); light(W_MORNING, cfg.colGreeting); }
-    else if (now >= set) { light(W_GOOD, cfg.colGreeting); light(W_NIGHT, cfg.colGreeting); }
+    light(W_GOOD, cfg.colGreeting);
+    if (now < 12 * 60)   light(W_MORNING, cfg.colGreeting);
+    else if (now >= set) light(W_NIGHT, cfg.colGreeting);
   }
   if (cfg.showDate) {
     light(WEEKDAYS[t.tm_wday], cfg.colDate);
@@ -301,6 +311,7 @@ void setup() {
   loadConfig();
   strip.begin();
   strip.setBrightness(cfg.brightness);
+  rtcBegin();                                          // sets the time if a DS3231 is fitted
   bootTest();
 
   showSetupMode();
@@ -321,8 +332,9 @@ void setup() {
   if (!offlineAP) {
     Serial.printf("Settings page: http://%s.local  or  http://%s\n", HOSTNAME, WiFi.localIP().toString().c_str());
     uint32_t t0 = millis();                             // give the internet time a moment, but don't wait forever
-    while (!lastSyncAt && millis() - t0 < 20000) { webPoll(); delay(50); }   // a time kept over a restart can be stale
-    if (!lastSyncAt) Serial.println(timeKnown() ? "No internet time yet: using the time kept over the restart"
+    while (!lastSyncAt && !rtcTimeOk && millis() - t0 < 20000) { webPoll(); delay(50); }   // a time kept over a restart can be stale
+    if (!lastSyncAt) Serial.println(rtcTimeOk ? "No internet time yet: using the DS3231"
+                              : timeKnown() ? "No internet time yet: using the time kept over the restart"
                                                 : "No internet time yet: set it from the settings page");
   }
 
@@ -342,7 +354,7 @@ void startOfflineMode() {
 // Quietly restart the time service if internet time hasn't arrived for 2 hours (at most once every 2 hours).
 void syncCheck() {
   static uint32_t lastKick = 0;
-  if (WiFi.status() != WL_CONNECTED || msSinceGood() < KICK_AFTER_MS || millis() - lastKick < KICK_AFTER_MS) return;
+  if (WiFi.status() != WL_CONNECTED || millis() - lastSyncMs < KICK_AFTER_MS || millis() - lastKick < KICK_AFTER_MS) return;
   lastKick = millis();
   Serial.println("No internet time for 2 hours: restarting the time service");
   sntp_restart();
@@ -381,6 +393,7 @@ void loop() {
   webPoll();
   offlinePoll();
   syncCheck();
+  rtcPoll();
   if (handleSerialCommands()) lastMin = -1;         // redraw the face after a test animation
   if (pendingAnim != -1) {                            // the web page asked for something
     int a = pendingAnim; pendingAnim = -1; animAbort = false;
